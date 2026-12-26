@@ -129,7 +129,7 @@ func TestNewProgramModelLoadsCSVFromFirstArg(t *testing.T) {
 }
 
 func TestNewProgramModelLoadsCSVFromStdin(t *testing.T) {
-	m, err := newProgramModelWithInput(nil, strings.NewReader("name,value\nmaas,26\n"))
+	m, err := newProgramModelWithInput(nil, strings.NewReader("name,value\nmaas,26\n"), 0)
 	if err != nil {
 		t.Fatalf("expected startup CSV load from stdin to succeed, got %v", err)
 	}
@@ -150,6 +150,44 @@ func TestNewProgramModelLoadsTSVFile(t *testing.T) {
 	assertCellValue(t, m, 0, 1, "value")
 	assertCellValue(t, m, 1, 0, "apples")
 	assertCellValue(t, m, 1, 1, "3")
+}
+
+func TestRunWithDelimiter(t *testing.T) {
+	path := writeTempCSV(t, "data.csv", "name;qty\n\"Tea; lemon\";4\n")
+	var out bytes.Buffer
+	if err := run([]string{path, "-d", ";", "B2=5", "A2:B2"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\"Tea; lemon\";5\n"; got != want {
+		t.Fatalf("query output = %q, want %q", got, want)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "name;qty\n\"Tea; lemon\";5\n"; got != want {
+		t.Fatalf("saved file = %q, want %q", got, want)
+	}
+
+	out.Reset()
+	if err := run([]string{"--delimiter", ";", path, "B2"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "5\n" {
+		t.Fatalf("reopened B2 = %q, want 5", got)
+	}
+}
+
+func TestRunRejectsInvalidDelimiter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.csv")
+	for _, sep := range []string{"", "ab", "\"", "\n", "\r", "\x00"} {
+		if err := run([]string{path, "-d", sep, "A1=test"}, io.Discard); err == nil {
+			t.Errorf("expected error for delimiter %q", sep)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("invalid delimiter should not create a file")
+	}
 }
 
 func TestRunQueriesTSVFile(t *testing.T) {

@@ -164,7 +164,7 @@ func (m *model) loadCSVFile(path string) error {
 	}
 	defer file.Close()
 
-	records, err := newDelimitedReader(path, file).ReadAll()
+	records, err := m.newDelimitedReader(path, file).ReadAll()
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (m *model) loadCSVFile(path string) error {
 }
 
 func (m *model) loadCSVReader(reader io.Reader) error {
-	records, err := newDelimitedReader(".csv", reader).ReadAll()
+	records, err := m.newDelimitedReader(".csv", reader).ReadAll()
 	if err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (m model) writeCSVFile(path string) error {
 	}
 	defer file.Close()
 
-	return m.writeCSV(newDelimitedWriter(path, file))
+	return m.writeCSV(m.newDelimitedWriter(path, file))
 }
 
 func (m model) Init() tea.Cmd {
