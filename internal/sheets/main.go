@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -30,6 +32,9 @@ USAGE
       Launch sheets interactively and load CSV through stdin.
 
 OPTIONS
+  -d, --delimiter <char>
+      Use this field separator when reading, querying and saving a file.
+
   -h, --help
       Show this help message.
 
@@ -45,11 +50,12 @@ EXAMPLES
 `
 
 func newProgramModel(args []string) (model, error) {
-	return newProgramModelWithInput(args, nil)
+	return newProgramModelWithInput(args, nil, 0)
 }
 
-func newProgramModelWithInput(args []string, stdin io.Reader) (model, error) {
+func newProgramModelWithInput(args []string, stdin io.Reader, delimiter rune) (model, error) {
 	m := newModel()
+	m.delimiter = delimiter
 	if len(args) == 0 {
 		if stdin != nil {
 			if err := m.loadCSVReader(stdin); err != nil {
@@ -269,9 +275,9 @@ func assignmentMatrixForRange(target cellRange, values [][]string) ([][]string, 
 	)
 }
 
-func writeQueryRecords(stdout io.Writer, path string, records [][][]string) error {
+func (m *model) writeQueryRecords(stdout io.Writer, path string, records [][][]string) error {
 	for _, block := range records {
-		writer := newDelimitedWriter(path, stdout)
+		writer := m.newDelimitedWriter(path, stdout)
 		if err := writer.WriteAll(block); err != nil {
 			return err
 		}
@@ -320,11 +326,29 @@ func runWithIO(args []string, stdin io.Reader, input io.Reader, stdout io.Writer
 		return err
 	}
 
-	if len(args) > 1 {
-		return runCLI(args, stdout)
+	var delimiter rune
+	for i, arg := range args[:min(2, len(args))] {
+		if arg != "-d" && arg != "--delimiter" {
+			continue
+		}
+		if len(args) < 3 {
+			return fmt.Errorf("%s requires a file and a delimiter", arg)
+		}
+		value := args[i+1]
+		r, size := utf8.DecodeRuneInString(value)
+		if size != len(value) || r == utf8.RuneError || strings.ContainsRune("\x00\"\r\n", r) {
+			return fmt.Errorf("invalid delimiter: %q", value)
+		}
+		delimiter = r
+		args = slices.Concat(args[:i], args[i+2:])
+		break
 	}
 
-	m, err := newProgramModelWithInput(args, stdin)
+	if len(args) > 1 {
+		return runCLI(args, stdout, delimiter)
+	}
+
+	m, err := newProgramModelWithInput(args, stdin, delimiter)
 	if err != nil {
 		return err
 	}
@@ -339,7 +363,7 @@ func runWithIO(args []string, stdin io.Reader, input io.Reader, stdout io.Writer
 	return err
 }
 
-func runCLI(args []string, stdout io.Writer) error {
+func runCLI(args []string, stdout io.Writer, delimiter rune) error {
 	if len(args) < 2 {
 		return fmt.Errorf("usage: sheets [file.csv [cell|range|cell=value|range=value]...]")
 	}
@@ -357,9 +381,10 @@ func runCLI(args []string, stdout io.Writer) error {
 	var m model
 	var err error
 	if hasWrites {
-		m, err = newProgramModel([]string{path})
+		m, err = newProgramModelWithInput([]string{path}, nil, delimiter)
 	} else {
 		m = newModel()
+		m.delimiter = delimiter
 		err = m.loadCSVFile(path)
 	}
 	if err != nil {
@@ -391,7 +416,7 @@ func runCLI(args []string, stdout io.Writer) error {
 		}
 	}
 
-	return writeQueryRecords(stdout, path, queryResults)
+	return m.writeQueryRecords(stdout, path, queryResults)
 }
 
 func Main(args []string, stdin *os.File, stdout, stderr io.Writer) int {

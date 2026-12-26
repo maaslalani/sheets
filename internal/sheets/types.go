@@ -126,6 +126,7 @@ type model struct {
 	activeRegister  rune
 	countBuffer     string
 	currentFilePath string
+	delimiter       rune
 	searchQuery     string
 	searchDirection int
 	markPending     bool
